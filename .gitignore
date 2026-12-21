@@ -1,0 +1,21 @@
+# Local data, secrets and development environments
+.env
+.env.*
+!.env.example
+.local/
+*.zip
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.log
+.vscode/
+.idea/
+node_modules/
+.next/
