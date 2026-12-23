@@ -1,7 +1,7 @@
 """Request, response and import types for Twiggy Commerce."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -10,11 +10,13 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    StrictBool,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
-from .models import Diet, VegType
+from .models import Diet, OrderStatus, VegType
 
 type Budget = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 type Address = Annotated[
@@ -32,8 +34,16 @@ class Input(BaseModel):
 
 class Preferences(Input):
     city: City
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
     diet: Diet
     allergens: list[Allergen] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def both_coordinates(self) -> Self:
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("Supply lat and lng together")
+        return self
 
     @field_validator("allergens")
     @classmethod
@@ -98,9 +108,23 @@ class DishInfo(Record):
     rating: float = Field(ge=0, le=5)
 
 
+class DeliveryEstimate(BaseModel):
+    eta_minutes: int | None
+    travel_minutes: int | None
+    eta_basis: Literal["coordinates", "city_estimate", "unavailable"]
+
+
+class RestaurantResult(RestaurantInfo, DeliveryEstimate):
+    pass
+
+
+class MenuDish(DishInfo):
+    eta_minutes: int | None
+
+
 class Menu(BaseModel):
-    restaurant: RestaurantInfo
-    dishes: list[DishInfo]
+    restaurant: RestaurantResult
+    dishes: list[MenuDish]
 
 
 class CartLine(BaseModel):
@@ -108,14 +132,51 @@ class CartLine(BaseModel):
     quantity: int
 
 
+class AddItem(Input):
+    dish_id: str = Field(pattern=r"^D[0-9]{4}$")
+    quantity: int = Field(default=1, strict=True, ge=1, le=99)
+
+
+class SetQuantity(Input):
+    quantity: int = Field(strict=True, ge=1, le=99)
+
+
 class Cart(BaseModel):
     items: list[CartLine]
     total: int
+    delivery: DeliveryEstimate | None = None
+    restaurant_id: str | None = None
+    over_budget: bool = False
+    requires_reconfirmation: bool = False
+
+
+class Preview(BaseModel):
+    cart: Cart
+    address: str
+    expires_at: datetime
+
+
+class PlaceOrder(Input):
+    expected_total: Budget
+    confirmed: StrictBool
+    reconfirmed: StrictBool = False
 
 
 class OrderSummary(Record):
     id: UUID
     restaurant_id: str
-    status: str
+    status: OrderStatus
+    eta_minutes: int | None
     total: int
     created_at: datetime
+
+
+class OrderedDish(Record):
+    dish_id: str
+    quantity: int
+    unit_price: int
+
+
+class OrderDetails(OrderSummary):
+    address: str
+    items: list[OrderedDish]

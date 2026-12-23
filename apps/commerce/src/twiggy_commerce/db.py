@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     database_url: PostgresDsn
     token_ttl_minutes: int = Field(default=1440, gt=0, le=43200)
     enable_eval_token: bool = False
+    order_step_seconds: float = Field(default=15, ge=0.1, le=86400)
 
 
 def make_engine(settings: Settings) -> AsyncEngine:

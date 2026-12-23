@@ -1,4 +1,4 @@
-"""Real PostgreSQL migrations in a private schema, rolled back after each test."""
+"""Real PostgreSQL migrations in private schemas. Most tests use a single rollback."""
 
 from uuid import uuid4
 
@@ -7,7 +7,8 @@ from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from twiggy_commerce.db import Settings, make_engine
 from twiggy_commerce.main import create_app
@@ -34,6 +35,29 @@ async def db():
                 yield conn
             finally:
                 await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def multi_session_app(catalog, monkeypatch):
+    """Use committed transactions in a dedicated schema for concurrent requests and restarts."""
+    settings = Settings(enable_eval_token=True, order_step_seconds=0.2)
+    schema = f"test_{uuid4().hex}"
+    engine = create_async_engine(
+        str(settings.database_url), connect_args={"server_settings": {"search_path": schema}}
+    )
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(CreateSchema(schema))
+            await conn.run_sync(migrate)
+            await seed_catalog(conn, *catalog)
+        try:
+            monkeypatch.setattr("twiggy_commerce.main.make_engine", lambda settings: engine)
+            yield create_app(settings)
+        finally:
+            async with engine.begin() as conn:
+                await conn.execute(DropSchema(schema, cascade=True))
     finally:
         await engine.dispose()
 

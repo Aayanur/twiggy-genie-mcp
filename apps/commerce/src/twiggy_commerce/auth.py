@@ -99,6 +99,8 @@ async def eval_token(data: EvalProfile, db: DB, request: Request, response: Resp
     user = User(
         city=data.city,
         address=data.city,
+        lat=data.lat,
+        lng=data.lng,
         diet=data.diet,
         allergens=data.allergens,
         default_budget=data.budget,

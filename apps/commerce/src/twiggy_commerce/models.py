@@ -5,10 +5,14 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import ARRAY, CheckConstraint, DateTime, ForeignKey, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 type Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 type VegType = Literal["veg", "egg", "nonveg"]
+type OrderStatus = Literal[
+    "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
+]
 
 
 class Base(DeclarativeBase):
@@ -20,6 +24,11 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("diet IN ('veg', 'jain', 'eggetarian', 'nonveg')"),
         CheckConstraint("default_budget > 0"),
+        CheckConstraint(
+            "(lat IS NULL AND lng IS NULL) OR (lat IS NOT NULL AND lng IS NOT NULL "
+            "AND lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180)",
+            name="valid_destination",
+        ),
         # Evaluation users have neither credential and cannot log in with a password.
         CheckConstraint("(email IS NULL) = (password_hash IS NULL)"),
     )
@@ -29,6 +38,8 @@ class User(Base):
     password_hash: Mapped[str | None]
     city: Mapped[str] = mapped_column(String(100))
     address: Mapped[str] = mapped_column(String(500))
+    lat: Mapped[float | None]
+    lng: Mapped[float | None]
     diet: Mapped[Diet] = mapped_column(String(16))
     allergens: Mapped[list[str]] = mapped_column(ARRAY(Text))
     default_budget: Mapped[int]
@@ -96,16 +107,38 @@ class CartItem(Base):
     quantity: Mapped[int]
 
 
+class CheckoutReview(Base):
+    """One short-lived review per user. Cart writes discard the review."""
+
+    __tablename__ = "checkout_reviews"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    awaiting_reconfirmation: Mapped[bool] = mapped_column(default=False)
+
+
 class Order(Base):
     __tablename__ = "orders"
-    __table_args__ = (CheckConstraint("total > 0"),)
+    __table_args__ = (
+        CheckConstraint("total > 0"),
+        CheckConstraint(
+            "status IN ('PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY',"
+            "'DELIVERED','CANCELLED')",
+            name="valid_order_status",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     address: Mapped[str]
     total: Mapped[int]
-    status: Mapped[str] = mapped_column(default="PLACED")
+    status: Mapped[OrderStatus] = mapped_column(String, default="PLACED")
+    eta_minutes: Mapped[int | None]
+    next_transition_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

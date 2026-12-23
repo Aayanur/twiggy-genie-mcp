@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -6,8 +7,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from . import auth, commerce
+from . import auth, cart, commerce, orders
 from .db import DB, Settings, make_engine
+from .simulator import simulate_orders
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -17,17 +19,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         engine = make_engine(settings)
         app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+        stop = asyncio.Event()
         try:
-            yield
+            async with asyncio.TaskGroup() as workers:
+                workers.create_task(
+                    simulate_orders(app.state.sessions, settings.order_step_seconds, stop)
+                )
+                try:
+                    yield
+                finally:
+                    stop.set()
         finally:
             await engine.dispose()
 
-    app = FastAPI(title="Twiggy Commerce API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Twiggy Commerce API", version="0.2.0", lifespan=lifespan)
     app.state.settings = settings
     app.include_router(auth.router, prefix="/api")
     if settings.enable_eval_token:
         app.include_router(auth.eval_router, prefix="/api")
     app.include_router(commerce.router, prefix="/api")
+    app.include_router(cart.router, prefix="/api")
+    app.include_router(orders.router, prefix="/api")
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):
