@@ -151,12 +151,14 @@ class Cart(BaseModel):
 
 
 class Preview(BaseModel):
+    confirmation_id: UUID
     cart: Cart
     address: str
     expires_at: datetime
 
 
 class PlaceOrder(Input):
+    confirmation_id: UUID
     expected_total: Budget
     confirmed: StrictBool
     reconfirmed: StrictBool = False

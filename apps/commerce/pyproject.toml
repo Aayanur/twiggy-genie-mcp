@@ -1,6 +1,6 @@
 [project]
 name = "twiggy-commerce"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "alembic>=1.16,<2",

@@ -1,11 +1,13 @@
 # Twiggy Genie architecture
 
-Solid arrows show the working Phase 2 backend. Dashed arrows show the planned assistant integrations. The simulator runs inside the API process.
+Solid arrows show the working Phase 3 system. Dashed arrows show the planned web app and agent. A single Uvicorn process hosts the MCP endpoint, Commerce API and simulator.
 
 ```mermaid
 flowchart LR
     Browser["Swagger UI or HTTP client"] -->|JSON and bearer token| API
-    subgraph Current["Commerce service"]
+    Remote["External MCP client"] -->|Bearer token| MCP
+    subgraph Current["Twiggy Genie"]
+        MCP["MCP Server<br/>Streamable HTTP at /mcp"] -->|In-process HTTP requests| API
         API["Commerce API<br/>FastAPI and Pydantic"] -->|Accounts and reads| DB[("PostgreSQL")]
         API -->|Cart and checkout| Rules["Guardrails layer<br/>Diet, allergens, availability and approval"]
         Rules -->|Validated writes| DB
@@ -13,22 +15,27 @@ flowchart LR
         Seed["Catalog import<br/>JSON or CSV"] -->|Upsert by dataset ID| DB
     end
     Web["Web App<br/>Next.js"] -.->|Streaming chat| Agent["Genie Agent<br/>LangGraph and Groq"]
-    Agent -.->|Tool calls| MCP["MCP Server<br/>Streamable HTTP at /mcp"]
-    Remote["External MCP client"] -.->|Bearer token| MCP
-    MCP -.->|Authenticated requests| API
+    Agent -.->|Tool calls| MCP
 ```
 
 ## Repository layout
 
 | Path | Responsibility | Phase |
 | --- | --- | --- |
-| `apps/commerce/src/twiggy_commerce/` | Accounts, catalog, cart, checkout, delivery and simulator | 1–2 |
-| `apps/commerce/migrations/`, `apps/commerce/tests/` | Alembic revisions and PostgreSQL integration tests | 1–2 |
-| `apps/mcp/` | Official Python MCP SDK and typed tools | 3, planned |
+| `apps/commerce/src/twiggy_commerce/` | Accounts, catalog, cart, checkout, delivery and simulator | 1–3 |
+| `apps/commerce/migrations/`, `apps/commerce/tests/` | Alembic revisions and PostgreSQL integration tests | 1–3 |
+| `apps/mcp/src/twiggy_mcp/`, `apps/mcp/tests/` | Authenticated transport, typed tools and protocol tests | 3 |
 | `apps/genie/`, `apps/web/` | Ordering agent and interactive client | 4, planned |
 | `evals/` | End-to-end evaluation against sample intents | 5, planned |
 
-## How a request works
+## Follow a tool call
+
+1. **Connect.** An MCP client sends JSON-RPC to `/mcp`. The gateway in `twiggy_mcp/main.py` checks one bearer header through `GET /api/me`, including on initialization and discovery. The [official Python SDK](https://py.sdk.modelcontextprotocol.io/run/asgi/) handles the stateless Streamable HTTP transport and checks the host and browser origin. The application starts its session manager alongside FastAPI and stops both together.
+2. **Discover.** The SDK derives input and output schemas for `tools/list` from the annotated functions in `tools.py`. Each result is an object, including the `restaurants` list wrapper. The read-only hints help clients display tools. The Commerce API enforces permissions.
+3. **Call.** For example, `add_to_cart(dish_id="D0001")` calls `POST /api/cart/items`. HTTPX forwards the bearer header directly to FastAPI through an in-process ASGI transport. The client lives for one incoming request. Each Commerce route checks the token again, so the trade-off for reusing the REST boundary is a second authentication lookup. The model supplies neither credentials nor an owner ID.
+4. **Respond.** Pydantic validates successful responses before the SDK emits structured content. Commerce conflicts become MCP tool errors with stable codes such as `allergen_conflict`. Invalid credentials fail at the HTTP boundary with 401. Cart, order and preview state live in PostgreSQL across requests and restarts.
+
+## How Commerce handles a request
 
 1. **Create an identity.** Signup hashes the password with Argon2id. Login verifies it. The optional eval route skips passwords and creates a distinct user on each call. It uses the supplied city as a placeholder address and maps `budget` to `default_budget`, defaulting to ₹500.
 2. **Authenticate each request.** The API returns a random bearer token once. PostgreSQL stores its SHA-256 digest, expiry and user ID. FastAPI resolves the digest against unexpired rows. Cart and order queries take the owner ID exclusively from that lookup.
@@ -44,7 +51,9 @@ Search adds the fastest matching dish's prep time to travel time. Menus use each
 3. **Review and confirm.** `orders.py` stores one five-minute preview per user, including item details, quantities, prices and destination. Edits discard it. Placement reloads the catalog under shared locks, repeats the rules and checks both the snapshot and the expected total. The default budget triggers a warning. Above ₹2,000 the first approval records a pending second decision and returns HTTP 409. Only a later explicit reconfirmation can place the order. A new preview resets both decisions.
 4. **Commit once.** The order, line items at their original unit prices, cart removal and preview removal commit in one transaction. If the transaction fails, the cart survives. Two simultaneous checkouts of one cart produce one order. The second request sees an empty cart.
 
-Phase 2 checks explicit API inputs. The current preview belongs to the account, so two clients on the same account share the latest preview. Phase 3 will require a specific `confirmation_id` for MCP placement. Phase 4 will collect the human's answer in chat.
+**Why the ID matters.** Every preview replaces the previous one with a fresh UUID, even if the total is unchanged. Both REST and MCP placement require that ID, the matching user, a live database deadline, the same snapshot, the expected total and a true boolean approval. A second tab cannot place the latest cart with an older preview. A high-value second decision uses the same ID. Phase 4 will collect the human's answers in chat. The server can validate the sequence of decisions, but it cannot prove that a human supplied them.
+
+**Lost responses.** Checkout consumes the preview. Replaying its ID cannot buy a second order. If the response was lost after commit, inspect `GET /api/orders` before starting another checkout. The server does not replay the original response for a retry.
 
 ## Simulated delivery
 

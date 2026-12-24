@@ -13,8 +13,15 @@ from twiggy_commerce.simulator import advance_due_orders
 async def placed(client, authorize, seeded):
     client.headers.update(await authorize())
     await client.post("/api/cart/items", json={"dish_id": "D0001"})
-    await client.post("/api/orders/preview")
-    res = await client.post("/api/orders", json={"confirmed": True, "expected_total": 343})
+    preview = (await client.post("/api/orders/preview")).json()
+    res = await client.post(
+        "/api/orders",
+        json={
+            "confirmation_id": preview["confirmation_id"],
+            "confirmed": True,
+            "expected_total": 343,
+        },
+    )
     assert res.status_code == 201
     assert res.json()["status"] == "PLACED"
     return UUID(res.json()["id"])

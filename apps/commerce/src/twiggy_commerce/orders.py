@@ -1,7 +1,7 @@
 """Checkout, tracking and cancellation over an authenticated user's cart."""
 
 from datetime import timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
@@ -41,23 +41,28 @@ def snapshot(cart: Cart, user: User) -> dict:
 async def preview_order(db: DB, user: CartOwner) -> Preview:
     """Replace any previous review and reset high-value confirmation."""
     cart = await checkout_cart(db, user)
+    confirmation_id = uuid4()
     expires = await db.scalar(select(func.clock_timestamp())) + REVIEW_LIFETIME
     await db.merge(
         CheckoutReview(
             user_id=user.id,
+            confirmation_id=confirmation_id,
             snapshot=snapshot(cart, user),
             expires_at=expires,
             awaiting_reconfirmation=False,
         )
     )
     await db.commit()
-    return Preview(cart=cart, address=user.address, expires_at=expires)
+    return Preview(
+        confirmation_id=confirmation_id, cart=cart, address=user.address, expires_at=expires
+    )
 
 
 async def check_confirmation(db: AsyncSession, user: User, cart: Cart, data: PlaceOrder) -> None:
     review = await db.scalar(
         select(CheckoutReview).where(
             CheckoutReview.user_id == user.id,
+            CheckoutReview.confirmation_id == data.confirmation_id,
             CheckoutReview.expires_at > func.clock_timestamp(),
         )
     )

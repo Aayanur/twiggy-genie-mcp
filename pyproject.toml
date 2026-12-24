@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["apps/commerce"]
+members = ["apps/commerce", "apps/mcp"]
 
 [dependency-groups]
 dev = [
@@ -10,7 +10,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["apps/commerce/tests"]
+testpaths = ["apps/commerce/tests", "apps/mcp/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
@@ -22,4 +22,4 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["twiggy_commerce"]
+known-first-party = ["twiggy_commerce", "twiggy_mcp"]

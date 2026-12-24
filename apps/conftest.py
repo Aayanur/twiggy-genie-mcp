@@ -1,4 +1,4 @@
-"""Real PostgreSQL migrations in private schemas. Most tests use a single rollback."""
+"""Shared Commerce and MCP fixtures. Run real PostgreSQL migrations in private schemas."""
 
 from uuid import uuid4
 

@@ -15,12 +15,13 @@ async def test_concurrent_writes_and_worker_restart(multi_session_app):
             assert sorted(r.json()["total"] for r in additions) == [343, 686]
             preview = await http.post("/api/orders/preview")
             assert preview.json()["cart"]["total"] == 686
-
+            approval = {
+                "confirmation_id": preview.json()["confirmation_id"],
+                "confirmed": True,
+                "expected_total": 686,
+            }
             results = await asyncio.gather(
-                *[
-                    http.post("/api/orders", json={"confirmed": True, "expected_total": 686})
-                    for _ in range(2)
-                ]
+                *[http.post("/api/orders", json=approval) for _ in range(2)]
             )
             assert sorted(r.status_code for r in results) == [201, 409]
             order = next(r.json() for r in results if r.status_code == 201)

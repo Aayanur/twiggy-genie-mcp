@@ -115,6 +115,7 @@ class CheckoutReview(Base):
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    confirmation_id: Mapped[UUID] = mapped_column(unique=True)
     snapshot: Mapped[dict] = mapped_column(JSONB)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     awaiting_reconfirmation: Mapped[bool] = mapped_column(default=False)

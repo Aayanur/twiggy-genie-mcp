@@ -32,7 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await engine.dispose()
 
-    app = FastAPI(title="Twiggy Commerce API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Twiggy Commerce API", version="0.3.0", lifespan=lifespan)
     app.state.settings = settings
     app.include_router(auth.router, prefix="/api")
     if settings.enable_eval_token:
