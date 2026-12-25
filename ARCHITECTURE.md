@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-Solid arrows show the working Phase 3 system. Dashed arrows show the planned web app and agent. A single Uvicorn process hosts the MCP endpoint, Commerce API and simulator.
+Phase 4 runs Next.js on port 3000, one Genie worker on 8001 and the shared Commerce API, MCP endpoint and simulator on 8000.
 
 ```mermaid
 flowchart LR
@@ -14,8 +14,11 @@ flowchart LR
         Worker["Async order simulator"] -->|Advance due orders| DB
         Seed["Catalog import<br/>JSON or CSV"] -->|Upsert by dataset ID| DB
     end
-    Web["Web App<br/>Next.js"] -.->|Streaming chat| Agent["Genie Agent<br/>LangGraph and Groq"]
-    Agent -.->|Tool calls| MCP
+    Web["Web App<br/>Next.js"] <-->|Chat and streamed events| Agent["Genie Agent<br/>LangGraph"]
+    Agent <-->|Optional tool planning| Groq["Groq"]
+    Agent -->|Authenticated tool calls| MCP
+    Web -->|Accounts, cart refresh and order history| API
+    Agent -->|Profile and cart context| API
 ```
 
 ## Repository layout
@@ -25,8 +28,15 @@ flowchart LR
 | `apps/commerce/src/twiggy_commerce/` | Accounts, catalog, cart, checkout, delivery and simulator | 1–3 |
 | `apps/commerce/migrations/`, `apps/commerce/tests/` | Alembic revisions and PostgreSQL integration tests | 1–3 |
 | `apps/mcp/src/twiggy_mcp/`, `apps/mcp/tests/` | Authenticated transport, typed tools and protocol tests | 3 |
-| `apps/genie/`, `apps/web/` | Ordering agent and interactive client | 4, planned |
+| `apps/genie/`, `apps/web/` | Ordering agent and interactive client | 4 |
 | `evals/` | End-to-end evaluation against sample intents | 5, planned |
+
+## Follow a chat turn
+
+1. Next.js proxies same-origin calls to FastAPI. The browser stores a bearer token in tab session storage. The agent checks the profile and refreshes the cart. A token digest selects an in-memory conversation with a lock and a 30-minute idle timeout. Restarting the agent clears the conversation and requires a fresh preview.
+2. LangGraph routes explicit controls directly. For free-form requests Groq receives six discovered tool schemas, recent conversation, preferences and cart context. Tool calls and response text stream back as newline-delimited JSON. The graph caps planning at seven tool steps. Without a key the local parser handles searches, menu choices, quantity edits and milder swaps.
+3. The order preview displays the items, total, address, ETA and expiry. The server holds the Commerce confirmation ID. The browser receives a separate random challenge that identifies the displayed question. Only an exact “yes” after trimming and case folding with the current challenge can reach the approval node. The first high-value confirmation consumes that challenge and issues another for the same Commerce preview. Other messages clear the pending question.
+4. The model cannot invoke placement or cancellation. Cancellation uses an explicit command for the last order in the conversation. Swaps are two separate cart edits. A rejected replacement leaves the old item in place, but a failure after addition can leave both dishes. Inspect the cart before retrying.
 
 ## Follow a tool call
 
@@ -51,7 +61,7 @@ Search adds the fastest matching dish's prep time to travel time. Menus use each
 3. **Review and confirm.** `orders.py` stores one five-minute preview per user, including item details, quantities, prices and destination. Edits discard it. Placement reloads the catalog under shared locks, repeats the rules and checks both the snapshot and the expected total. The default budget triggers a warning. Above ₹2,000 the first approval records a pending second decision and returns HTTP 409. Only a later explicit reconfirmation can place the order. A new preview resets both decisions.
 4. **Commit once.** The order, line items at their original unit prices, cart removal and preview removal commit in one transaction. If the transaction fails, the cart survives. Two simultaneous checkouts of one cart produce one order. The second request sees an empty cart.
 
-**Why the ID matters.** Every preview replaces the previous one with a fresh UUID, even if the total is unchanged. Both REST and MCP placement require that ID, the matching user, a live database deadline, the same snapshot, the expected total and a true boolean approval. A second tab cannot place the latest cart with an older preview. A high-value second decision uses the same ID. Phase 4 will collect the human's answers in chat. The server can validate the sequence of decisions, but it cannot prove that a human supplied them.
+**Why the ID matters.** Every preview replaces the previous one with a fresh UUID, even if the total is unchanged. Both REST and MCP placement require that ID, the matching user, a live database deadline, the same snapshot, the expected total and a true boolean approval. A second tab cannot place the latest cart with an older preview. A high-value second decision uses the same ID. Genie collects the customer's answers in chat. The server can validate the sequence of decisions, but it cannot prove that a human supplied them.
 
 **Lost responses.** Checkout consumes the preview. Replaying its ID cannot buy a second order. If the response was lost after commit, inspect `GET /api/orders` before starting another checkout. The server does not replay the original response for a retry.
 

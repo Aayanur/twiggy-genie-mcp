@@ -12,7 +12,7 @@ uv sync --all-packages --locked
 
 The seed command downloads the [v1 ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) into `.local/`, verifies its checksum and upserts 120 restaurants and 3,000 dishes by ID. It uses JSON by default. Pass `--format csv` for CSV or `--zip PATH` for a local copy of the same archive.
 
-### Start Commerce and MCP together
+### Prepare the database
 
 On Windows, if this checkout already has a stopped cluster in `.local/pgdata` and a matching `.env`, start it first.
 
@@ -25,6 +25,28 @@ Upgrade both new and existing databases. Skip the seed command if the catalog is
 ```powershell
 uv run --all-packages alembic upgrade head
 uv run --all-packages twiggy-seed
+```
+
+### Run the Phase 4 web app
+
+Use Node.js 24 with npm. Build the frontend once and again after frontend changes. From the project root run
+
+```powershell
+npm ci --prefix apps/web
+npm run build --prefix apps/web
+uv run --all-packages python scripts/demo.py
+```
+
+Open [Twiggy Genie](http://127.0.0.1:3000) once all three services are ready. Ctrl+C stops the services. For local testing set `ENABLE_EVAL_TOKEN=true`. The first message creates a vegetarian Bengaluru demo profile avoiding peanuts, with a ₹500 budget. The account button also supports existing Commerce logins.
+
+* **Local demo** works without an API key. Select **Chaat Hub menu**, add the dosa, type “make it two”, then “swap the dosa for something less spicy”. Pick a replacement. Select **Review order**, check the preview, then answer “yes” or “no”. Try `set D0001 6` with the dosa in the cart to see the second approval.
+* **Groq mode** enables free-form requests. Set `GROQ_API_KEY` in the root `.env` and restart. `GROQ_MODEL` defaults to `llama-3.3-70b-versatile`. Chat, food preferences, cart and relevant tool data go to Groq. Keep credentials out of messages. The key stays on the agent server.
+
+For development, start Commerce below and run `uv run --all-packages uvicorn twiggy_genie.main:app --port 8001` and `npm run dev --prefix apps/web` in separate terminals. The agent uses one local worker.
+
+### Run Commerce and MCP alone
+
+```powershell
 uv run --all-packages uvicorn twiggy_mcp.main:create_app --factory --reload --reload-dir apps/commerce/src --reload-dir apps/mcp/src
 ```
 
