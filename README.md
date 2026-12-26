@@ -1,10 +1,23 @@
 # Twiggy Genie
 
+**[Open the live demo](https://twiggy-genie-0twm.onrender.com/)** · [API docs](https://twiggy-genie-0twm.onrender.com/docs) · [Database health](https://twiggy-genie-0twm.onrender.com/health)
+
 Twiggy Genie lets AI assistants search restaurants, manage a cart and place simulated orders through eight typed MCP tools. The API and MCP server share one PostgreSQL database and the same checkout rules. No restaurant receives an order or payment. See [the architecture](ARCHITECTURE.md) for the request flow.
 
 ## Judge access and feature status
 
-For the free hosted setup, follow [Render, Neon and Groq](deploy/render.md). The first visit after inactivity can take about a minute. The separate [VM guide](deploy/README.md) covers an always-on Linux host.
+1. Open the live demo in a private window. Allow about a minute for Render Free to wake up after inactivity.
+2. Select **Chaat Hub menu**, add the ₹343 dosa and select **Review order**. Check the total and address before approving. Watch the live status and open **Orders** after refreshing to verify the receipt.
+3. To test the ₹2,000 threshold, start with an empty cart, add the dosa and send `set D0001 6`. Review the ₹2,058 cart. The first approval requests a second decision. After confirming, you can cancel during PLACED or ACCEPTED.
+
+For remote clients, use Streamable HTTP at `https://twiggy-genie-0twm.onrender.com/mcp`. For the [test login](#test-logins) and Inspector examples below, use these hosted values in place of the local URLs.
+
+```powershell
+$api = 'https://twiggy-genie-0twm.onrender.com/api'
+$mcp = 'https://twiggy-genie-0twm.onrender.com/mcp'
+```
+
+For the free hosted setup, follow [Render, Neon and Groq](deploy/render.md). Set `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt` in Render for Neon certificate verification. The separate [VM guide](deploy/README.md) covers an always-on Linux host.
 
 Open the web app in a private window and select **Chaat Hub menu**. On the judging instance the first request creates a fresh test account. No shared password or API key is needed. Each new private session starts with an empty cart. For a repeatable email login, see [test logins](#test-logins). The [hosting guide](deploy/README.md) covers HTTPS, restarts and verification.
 

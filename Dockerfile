@@ -17,5 +17,8 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN python -c "from twiggy_commerce.seed import DEFAULT_ZIP, fetch_archive; fetch_archive(DEFAULT_ZIP)"
 COPY --from=web /web/out /app/apps/web/out
 COPY scripts/hosted.py scripts/hosted.py
+# asyncpg verify-full otherwise looks for a per-user ~/.postgresql/root.crt.
+ENV PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt
 USER 10001
+RUN python -c "import os, ssl; ssl.create_default_context(cafile=os.environ['PGSSLROOTCERT'])"
 CMD ["python", "-m", "scripts.hosted"]
