@@ -136,6 +136,7 @@ function Results({ event, send, busy }) {
 }
 export default function Home() {
   const [profile, setProfile] = useState(demo),
+    [tracking, setTracking] = useState(null),
     [mode, setMode] = useState("Connecting"),
     [cart, setCart] = useState(empty),
     [items, setItems] = useState([]),
@@ -180,6 +181,51 @@ export default function Home() {
   useEffect(() => {
     if (items.length) bottom.current?.scrollIntoView({ block: "end" });
   }, [items, busy]);
+  useEffect(() => {
+    if (!tracking) return;
+    const controller = new AbortController();
+    async function watch() {
+      const response = await fetch("/genie/orders/" + tracking + "/events", {
+        headers: { Authorization: "Bearer " + token.current },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw Error();
+      const reader = response.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw Error();
+        buffer += value;
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop();
+        for (const frame of frames) {
+          if (!frame.startsWith("data: ")) continue;
+          const { status } = JSON.parse(frame.slice(6));
+          setItems((rows) =>
+            rows.map((row) =>
+              row.order?.id === tracking &&
+              !["CANCELLED", "DELIVERED"].includes(row.order.status)
+                ? { ...row, order: { ...row.order, status } }
+                : row,
+            ),
+          );
+          if (["CANCELLED", "DELIVERED"].includes(status)) {
+            setTracking(null);
+            return;
+          }
+        }
+      }
+    }
+    watch().catch(() => {
+      if (!controller.signal.aborted) {
+        setTracking(null);
+        setError("Live updates stopped. Use Track order to refresh.");
+      }
+    });
+    return () => controller.abort();
+  }, [tracking]);
   async function account(data) {
     try {
       const path = data ? "auth/login" : "eval/token";
@@ -226,6 +272,19 @@ export default function Home() {
         for (const line of fragments) {
           if (!line) continue;
           const e = JSON.parse(line);
+          if (e.type === "model" || e.type === "usage") continue;
+          if (e.type === "waiting") {
+            setTrace((t) =>
+              [
+                {
+                  name: "Groq",
+                  status: "retry in " + Math.ceil(e.seconds) + "s",
+                },
+                ...t,
+              ].slice(0, 12),
+            );
+            continue;
+          }
           if (e.type === "tool") {
             setTrace((t) =>
               [e, ...(e.status === "running" ? t : t.slice(1))].slice(0, 12),
@@ -237,6 +296,12 @@ export default function Home() {
             continue;
           }
           if (e.type === "preview") setPending(e);
+          if (e.type === "order")
+            setTracking(
+              ["DELIVERED", "CANCELLED"].includes(e.order.status)
+                ? null
+                : e.order.id,
+            );
           setItems((t) =>
             e.type === "text" && t.at(-1)?.type === "text"
               ? [...t.slice(0, -1), { ...e, text: t.at(-1).text + e.text }]
@@ -371,7 +436,9 @@ export default function Home() {
                       <strong>
                         Order #{e.order.id.slice(0, 8)} · ₹{e.order.total}
                       </strong>
-                      <p>{e.order.status.replaceAll("_", " ")}</p>
+                      <p aria-live="polite">
+                        {e.order.status.replaceAll("_", " ")}
+                      </p>
                       {i >= items.length - 2 && (
                         <>
                           <button
@@ -442,6 +509,13 @@ export default function Home() {
                 onClick={() => send("view cart")}
               >
                 View cart
+              </button>
+              <button
+                className="chip"
+                disabled={busy}
+                onClick={() => send("my usual")}
+              >
+                My usual
               </button>
             </div>
             <form

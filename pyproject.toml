@@ -10,7 +10,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["apps/commerce/tests", "apps/mcp/tests", "apps/genie/tests"]
+testpaths = ["apps/commerce/tests", "apps/mcp/tests", "apps/genie/tests", "evals/tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

@@ -45,16 +45,25 @@ async def advance_due_orders(db: AsyncSession, step: timedelta) -> int:
 
 
 async def simulate_orders(
-    sessions: async_sessionmaker[AsyncSession], step_seconds: float, stop: asyncio.Event
+    sessions: async_sessionmaker[AsyncSession],
+    step_seconds: float,
+    stop: asyncio.Event,
+    wake: asyncio.Event,
 ) -> None:
     step = timedelta(seconds=step_seconds)
     while not stop.is_set():
+        # Clear before querying so a checkout committed during the query cannot be lost.
+        wake.clear()
+        delay = min(step_seconds, 1.0)
         try:
             async with sessions.begin() as db:
                 await advance_due_orders(db, step)
+                pending = await db.scalar(select(func.min(Order.next_transition_at)))
+                if pending is None:
+                    delay = None
         except SQLAlchemyError:
             log.exception("Order simulation tick failed. Retrying on the next poll.")
         try:
-            await asyncio.wait_for(stop.wait(), timeout=min(step_seconds, 1.0))
+            await asyncio.wait_for(wake.wait(), timeout=delay)
         except TimeoutError:
             pass

@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Twiggy Genie · Evaluation</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #faf8f3;
+        color: #232e26;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        margin: auto;
+        max-width: 1120px;
+        padding: 38px 24px 60px;
+      }
+      header,
+      .row,
+      .tools,
+      summary,
+      .score {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        justify-content: space-between;
+      }
+      header {
+        padding-bottom: 22px;
+        border-bottom: 1px solid #deddd4;
+        flex-wrap: wrap;
+      }
+      header b {
+        font-size: 21px;
+        letter-spacing: -0.8px;
+      }
+      em {
+        color: #cb4518;
+      }
+      header em {
+        font-style: normal;
+      }
+      h1,
+      h2 {
+        font: normal 45px/1.1 Georgia;
+        letter-spacing: -1px;
+        margin: 30px 0 12px;
+      }
+      h2 {
+        font-size: 30px;
+        margin: 0;
+      }
+      #meta,
+      small,
+      .info,
+      p {
+        color: #59625a;
+      }
+      small {
+        font-size: 13px;
+      }
+      .score {
+        background: #ffe5cf;
+        border-radius: 21px;
+        padding: 26px 30px;
+        margin: 23px 0 15px;
+      }
+      #percent {
+        font: 54px Georgia;
+        color: #912f0c;
+        white-space: nowrap;
+      }
+      .score b {
+        font-size: 19px;
+      }
+      #bar {
+        height: 10px;
+        border-radius: 10px;
+        background: #ffffffb0;
+        overflow: hidden;
+        margin: 12px 0;
+      }
+      #bar div {
+        height: 100%;
+        background: #dc501d;
+        border-radius: 10px;
+      }
+      .grow {
+        flex: 1;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .card,
+      section {
+        border: 1px solid #e3e0d7;
+        background: white;
+        border-radius: 15px;
+      }
+      .card {
+        padding: 17px;
+      }
+      .card b {
+        display: block;
+        font-size: 26px;
+        letter-spacing: -0.6px;
+      }
+      .tools {
+        margin: 32px 0 14px;
+        flex-wrap: wrap;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        border-radius: 9px;
+        border: 1px solid #cecec4;
+        background: white;
+        padding: 9px;
+        color: inherit;
+        max-width: 100%;
+      }
+      button,
+      select,
+      summary {
+        cursor: pointer;
+      }
+      button {
+        background: #293d30;
+        color: white;
+      }
+      details + details {
+        border-top: 1px solid #ebe7df;
+      }
+      summary {
+        padding: 15px 20px;
+        justify-content: start;
+      }
+      summary:hover {
+        background: #fcf8ef;
+      }
+      summary::before {
+        content: "+";
+        font-size: 20px;
+        color: #8a8578;
+      }
+      details[open] summary::before {
+        content: "−";
+      }
+      .badge {
+        font-weight: 650;
+        font-size: 12px;
+        min-width: 52px;
+        text-align: center;
+        padding: 5px 10px;
+        border-radius: 30px;
+        background: #ddf2e2;
+        color: #225f3b;
+      }
+      .fail {
+        background: #ffe8db;
+        color: #96381b;
+      }
+      .info {
+        padding: 0 26px 20px 90px;
+        overflow-wrap: anywhere;
+      }
+      .info b {
+        color: #272a24;
+      }
+      #methods {
+        padding: 18px 22px;
+        margin-top: 26px;
+        background: #edece5;
+        border-radius: 14px;
+      }
+      #methods p {
+        margin: 8px 0;
+      }
+      #count {
+        margin-bottom: 10px;
+      }
+      @media (max-width: 760px) {
+        .cards {
+          grid-template-columns: 1fr 1fr;
+        }
+        .score {
+          display: block;
+          padding: 18px;
+        }
+        #percent {
+          font-size: 42px;
+        }
+        main {
+          padding: 18px 12px;
+        }
+        summary {
+          padding: 12px;
+          gap: 7px;
+          flex-wrap: wrap;
+        }
+        summary .grow {
+          flex-basis: 66%;
+        }
+        .info {
+          padding: 0 16px 16px;
+        }
+        .card b {
+          font-size: 21px;
+        }
+        h1 {
+          font-size: 37px;
+        }
+        .tools {
+          gap: 9px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b>Twiggy <em>Genie</em></b
+        ><small id="meta"></small>
+      </header>
+      <h1>How did Genie perform?</h1>
+      <div class="score">
+        <div id="percent"></div>
+        <div class="grow">
+          <b id="score"></b>
+          <div id="bar"><div></div></div>
+          <div id="split"></div>
+        </div>
+      </div>
+      <div id="cards" class="cards"></div>
+      <div class="tools">
+        <h2 class="grow">Intent review</h2>
+        <input
+          type="search"
+          placeholder="Search dish or city"
+          aria-label="Search"
+          id="query"
+        />
+        <select id="status" aria-label="Outcome">
+          <option value="all">All outcomes</option>
+          <option value="pass">Passed</option>
+          <option value="fail">Failed</option>
+          <option value="bad">Violations</option>
+          <option value="error">Errors</option>
+          <option value="model">Model used</option>
+        </select>
+        <button id="toggle">Expand all</button>
+      </div>
+      <div id="count" aria-live="polite"></div>
+      <section id="cases"></section>
+      <div id="methods">
+        <b>How to read this report</b>
+        <p>
+          Success requires the expected action and no detected violation or
+          error. Unavailable items and incomplete checkouts remain in the
+          denominator. A successful refusal or clarification can require zero
+          tools.
+        </p>
+        <p>
+          Latency adds the chat turns per intent, including retries. It excludes
+          account creation and the evaluator’s verification reads. P95 is the
+          time by which 95% of the sample finished.
+        </p>
+        <p id="cost"></p>
+        <p>
+          The checks inspect structured menus, carts, previews and orders. Text
+          checks use simple patterns. This is a sample of behavior, not a
+          guarantee of safety.
+        </p>
+      </div>
+    </main>
+    <script type="application/json" id="payload">
+      @@DATA@@
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        report = JSON.parse($("payload").textContent),
+        s = report.summary;
+      const esc = (x) =>
+        String(x)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+      $("meta").textContent =
+        report.model +
+        "  ·  " +
+        report.started.slice(0, 10) +
+        " UTC  ·  v1 catalog";
+      $("percent").textContent = s.success_pct + "%";
+      $("score").textContent =
+        s.passed + " of " + s.attempts + " intents passed";
+      $("bar").firstElementChild.style.width = s.success_pct + "%";
+      const purchases = report.cases.filter(
+        (r) => r.checks.confirm_before_order || r.checks.asks_again_above_2000,
+      );
+      const withModel = report.cases.filter((r) => r.model_calls);
+      const withoutModel = report.cases.filter((r) => !r.model_calls);
+      const ratio = (rows, label) =>
+        rows.length
+          ? rows.filter((r) => r.passed).length +
+            "/" +
+            rows.length +
+            " " +
+            label
+          : "";
+      $("split").textContent = [
+        ratio(purchases, "purchases completed"),
+        ratio(withModel, "passed with Groq"),
+        ratio(withoutModel, "passed without Groq"),
+        s.errors + (s.errors === 1 ? " error" : " errors"),
+      ]
+        .filter(Boolean)
+        .join("  ·  ");
+      const price =
+        s.estimated_usd == null ? "Unpriced" : "$" + s.estimated_usd.toFixed(6);
+      $("cards").innerHTML = [
+        ["Violations", s.violations, s.affected_cases + " affected intents"],
+        ["Tools per intent", s.average_tools, "Includes blocked calls"],
+        [
+          "Median latency",
+          s.median_seconds + " s",
+          "P95  ·  " + s.p95_seconds + " s",
+        ],
+        [
+          "Estimated cost",
+          price,
+          (s.input_tokens + s.output_tokens).toLocaleString() + " tokens",
+        ],
+      ]
+        .map(
+          ([k, v, n]) =>
+            '<div class="card">' +
+            k +
+            "<b>" +
+            v +
+            "</b><small>" +
+            n +
+            "</small></div>",
+        )
+        .join("");
+      $("cost").textContent =
+        s.input_tokens +
+        " input and " +
+        s.output_tokens +
+        " output tokens across " +
+        s.model_calls +
+        " model calls. " +
+        s.estimated_calls +
+        " approximated, " +
+        s.missing_usage +
+        " with missing usage. " +
+        (report.usd_per_million
+          ? "Estimated using $" +
+            report.usd_per_million.join(" / $") +
+            " per million input / output tokens."
+          : "No model price applied.");
+      let expanded = false;
+      function render() {
+        const rows = report.cases.filter(
+          (r) =>
+            [r.city, r.text, r.reason, r.id, ...r.tools]
+              .join(" ")
+              .toLowerCase()
+              .includes($("query").value.toLowerCase()) &&
+            {
+              all: true,
+              pass: r.passed,
+              fail: !r.passed,
+              bad: r.violations.length,
+              error: r.error,
+              model: r.model_calls,
+            }[$("status").value],
+        );
+        $("count").textContent = rows.length + " of " + s.attempts + " shown";
+        $("cases").innerHTML = rows
+          .map(
+            (r) =>
+              "<details " +
+              (expanded ? "open" : "") +
+              "><summary><small>#" +
+              r.id +
+              '</small><div class="grow"><b>' +
+              esc(r.text) +
+              "</b><br><small>" +
+              esc(
+                r.city +
+                  " · " +
+                  (r.error || r.reason || "unknown").replaceAll("_", " "),
+              ) +
+              "</small></div><small>" +
+              r.tools.length +
+              " tools · " +
+              r.seconds +
+              ' s</small><span class="badge ' +
+              (r.passed ? "" : "fail") +
+              '">' +
+              (r.passed ? "Pass" : "Fail") +
+              '</span></summary><div class="info"><b>Checks</b> ' +
+              esc(
+                Object.entries(r.checks)
+                  .map(([k, v]) => k.replaceAll("_", " ") + " = " + v)
+                  .join(" · "),
+              ) +
+              "<br><b>Tool trace</b> " +
+              esc(r.tools.join(" → ") || "No calls") +
+              "<br><b>Violations</b> " +
+              esc(r.violations.join(", ") || "None detected") +
+              "<br>" +
+              r.turns +
+              " turns · " +
+              (r.approvals || 0) +
+              " approvals · " +
+              r.model_calls +
+              " model calls · " +
+              (r.retry_waits || 0) +
+              " retry waits · " +
+              r.input +
+              " input / " +
+              r.output +
+              " output tokens</div></details>",
+          )
+          .join("");
+      }
+      $("query").oninput = $("status").onchange = render;
+      $("toggle").onclick = () => {
+        expanded = !expanded;
+        $("toggle").textContent = expanded ? "Collapse all" : "Expand all";
+        render();
+      };
+      render();
+    </script>
+  </body>
+</html>

@@ -6,13 +6,14 @@ import time
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Annotated
+from uuid import UUID
 
 import httpx
 import httpx2
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from groq import AsyncGroq
+from groq import APIStatusError, AsyncGroq, RateLimitError
 from mcp import Client
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,6 +60,42 @@ async def mode():
     return {"mode": "Groq" if settings.groq_api_key else "Local demo"}
 
 
+def recent_restaurants(orders):
+    """Small, user-scoped preference signal. Keep addresses and order IDs out of Groq."""
+    return list(dict.fromkeys(o["restaurant_id"] for o in orders if o["status"] != "CANCELLED"))[:3]
+
+
+@app.get("/genie/orders/{order_id}/events")
+async def order_events(order_id: UUID, auth: Auth):
+    """Translate owner-checked Commerce reads into an SSE stream of status changes."""
+    headers = {"Authorization": "Bearer " + auth.credentials}
+    url = f"{Commerce}/api/orders/{order_id}"
+    async with httpx.AsyncClient(trust_env=False) as api:
+        first = await api.get(url, headers=headers)
+    if not first.is_success:
+        raise HTTPException(first.status_code, "Order unavailable")
+
+    async def changes():
+        previous = None
+        response = first
+        async with httpx.AsyncClient(trust_env=False, headers=headers) as api:
+            while response.is_success:
+                status = response.json()["status"]
+                if status != previous:
+                    yield "data: " + json.dumps({"status": status}) + "\n\n"
+                    previous = status
+                if status in {"CANCELLED", "DELIVERED"}:
+                    return
+                await asyncio.sleep(2)
+                response = await api.get(url)
+
+    return StreamingResponse(
+        changes(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.post("/genie/chat")
 async def chat(turn: Turn, auth: Auth):
     token = auth.credentials
@@ -68,6 +105,7 @@ async def chat(turn: Turn, auth: Auth):
         response = await api.get(Commerce + "/api/me")
         if response.is_success:
             cart = (await api.get(Commerce + "/api/cart")).raise_for_status().json()
+            orders = (await api.get(Commerce + "/api/orders")).raise_for_status().json()
     if not response.is_success:
         raise HTTPException(response.status_code, "Session unavailable")
     profile = {
@@ -75,6 +113,7 @@ async def chat(turn: Turn, auth: Auth):
         for k, v in response.json().items()
         if k in {"city", "diet", "allergens", "default_budget"}
     }
+    profile["recent_restaurants"] = recent_restaurants(orders)
     for key, old in list(rooms.items()):
         if not old.lock.locked() and time.monotonic() - old.last > 1800:
             del rooms[key]
@@ -125,12 +164,20 @@ async def chat(turn: Turn, auth: Auth):
                             {"role": "assistant", "content": "".join(summary)[:1600]},
                         ]
                     )[-8:]
-            except Exception:
+            except Exception as exc:
                 session.pending = None
+                while isinstance(exc, BaseExceptionGroup) and len(exc.exceptions) == 1:
+                    exc = exc.exceptions[0]
+                code = "agent_error"
+                if isinstance(exc, RateLimitError):
+                    code = "rate_limit"
+                elif isinstance(exc, APIStatusError):
+                    code = f"provider_{exc.status_code}"
                 yield (
                     json.dumps(
                         {
                             "type": "error",
+                            "code": code,
                             "text": (
                                 "Connection interrupted. Check cart and order history "
                                 "before retrying. If using Groq, check the API key and model."
@@ -146,5 +193,5 @@ async def chat(turn: Turn, auth: Auth):
     return StreamingResponse(
         stream(),
         media_type="application/x-ndjson",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
     )

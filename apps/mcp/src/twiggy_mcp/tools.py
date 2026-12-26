@@ -113,15 +113,22 @@ def build_server() -> MCPServer:
         dish_id: Annotated[str, Field(pattern=r"^D[0-9]{4}$")],
         quantity: Annotated[int, Field(strict=True, ge=1, le=99)] = 1,
         operation: Literal["add", "set", "remove"] = "add",
+        max_total: Budget | None = None,
     ) -> Cart:
         """Add units, set the final quantity, or remove a line. Any edit voids the preview."""
         if operation == "add":
             data = await request(
-                ctx, "POST", "/cart/items", body={"dish_id": dish_id, "quantity": quantity}
+                ctx,
+                "POST",
+                "/cart/items",
+                body={"dish_id": dish_id, "quantity": quantity, "max_total": max_total},
             )
         elif operation == "set":
             data = await request(
-                ctx, "PATCH", f"/cart/items/{dish_id}", body={"quantity": quantity}
+                ctx,
+                "PATCH",
+                f"/cart/items/{dish_id}",
+                body={"quantity": quantity, "max_total": max_total},
             )
         else:
             data = await request(ctx, "DELETE", f"/cart/items/{dish_id}")

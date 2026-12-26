@@ -1,0 +1,14 @@
+{$TWIGGY_SITE} {
+	@commerce path /api/* /health /mcp
+	handle @commerce {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle /genie/* {
+		reverse_proxy 127.0.0.1:8001 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

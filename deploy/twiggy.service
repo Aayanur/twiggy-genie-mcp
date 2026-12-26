@@ -1,0 +1,22 @@
+[Unit]
+Description=Twiggy Genie web, agent and Commerce
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=twiggy
+WorkingDirectory=/srv/twiggy
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=/srv/twiggy/.venv/bin/python scripts/demo.py
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

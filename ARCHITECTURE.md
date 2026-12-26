@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-Phase 4 runs Next.js on port 3000, one Genie worker on 8001 and the shared Commerce API, MCP endpoint and simulator on 8000.
+Phase 5 runs Next.js on port 3000, one Genie worker on 8001 and the shared Commerce API, MCP endpoint and simulator on 8000.
 
 ```mermaid
 flowchart LR
@@ -18,8 +18,39 @@ flowchart LR
     Agent <-->|Optional tool planning| Groq["Groq"]
     Agent -->|Authenticated tool calls| MCP
     Web -->|Accounts, cart refresh and order history| API
-    Agent -->|Profile and cart context| API
+    Agent -->|Profile, cart and order history| API
+    Agent -->|Order status via SSE| Web
+    Eval["Evaluation runner"] -->|Chat and simulated approvals| Agent
+    Eval -->|Fresh tokens and state checks| API
 ```
+
+The [Render deployment](deploy/render.md) serves the exported Next.js files and both APIs in one Python process. Genie still uses HTTP over the loopback interface to reach MCP. The simulator checks persisted deadlines on startup and waits on a process-local event when no orders are active. Checkout signals the worker after commit. The platform readiness check avoids database reads so Neon can suspend idle compute.
+
+## Data model
+
+```mermaid
+erDiagram
+    users ||--o{ access_tokens : authenticates
+    users ||--o{ cart_items : owns
+    users ||--o| checkout_reviews : reviews
+    users ||--o{ orders : places
+    restaurants ||--o{ dishes : offers
+    restaurants ||--o{ orders : receives
+    dishes ||--o{ cart_items : appears_in
+    orders ||--|{ order_items : contains
+    dishes ||--o{ order_items : identifies
+```
+
+Each cart line is unique by user and dish. The review stores one JSONB snapshot per user, a unique confirmation ID, an expiry and the second-approval flag. Order lines preserve quantity and unit price at purchase. See [SQLAlchemy models](apps/commerce/src/twiggy_commerce/models.py).
+
+## Trade-offs
+
+| Choice | Benefit | Cost |
+| --- | --- | --- |
+| One Genie worker with in-memory conversations | Serializes turns for each session with little setup | A restart loses chat context. Durable carts and orders remain in PostgreSQL. Horizontal scaling needs shared session state. |
+| Database locks and short-lived reviews | Concurrent checkouts cannot consume the same cart twice | Writes for a single shopper wait on one another. A cart change requires a new preview. |
+| Scheduled database transitions with SSE polling | Delivery resumes after a restart without a queue service | Each active stream makes a read every two seconds and can miss short-lived intermediate states. |
+| Rules for common requests and Groq for free-form requests | Limits latency and model cost for known commands | Different routes handle different tasks. Aggregate success alone hides weak purchase completion. |
 
 ## Repository layout
 
@@ -29,7 +60,7 @@ flowchart LR
 | `apps/commerce/migrations/`, `apps/commerce/tests/` | Alembic revisions and PostgreSQL integration tests | 1–3 |
 | `apps/mcp/src/twiggy_mcp/`, `apps/mcp/tests/` | Authenticated transport, typed tools and protocol tests | 3 |
 | `apps/genie/`, `apps/web/` | Ordering agent and interactive client | 4 |
-| `evals/` | End-to-end evaluation against sample intents | 5, planned |
+| `evals/` | Isolated HTTP evaluation, scoring and offline reports | 5 |
 
 ## Follow a chat turn
 
@@ -84,4 +115,13 @@ stateDiagram-v2
 
 ## Data lifecycle
 
-The seed command verifies the pinned ZIP, reads only the restaurant and dish members, validates rows, then upserts both tables in one transaction. It preserves IDs such as `R001` and `D0001`. The archive contains 430 dishes with spice level zero, so validation accepts 0–5. The 40 intents remain in the local ZIP for Phase 5.
+The seed command verifies the pinned ZIP, validates the catalog and upserts both tables in one transaction. It preserves IDs such as `R001` and `D0001`. The archive contains 430 dishes with spice level zero, so validation accepts 0–5.
+
+## Phase 5 evaluation and chat
+
+The [runner](evals/README.md) reads all 40 intents from the same archive. It runs the services on temporary loopback ports against an isolated PostgreSQL schema and drops that schema on exit. A fresh account per case keeps previous orders out of the next case.
+
+* The agent routes simple catalog filters through deterministic rules. Groq rate limits can trigger two bounded retries before output starts. Tool calls are never replayed by this retry loop. The chat trace shows pending tools and waits.
+* An explicit spending limit persists in the chat until checkout or `clear budget`. Commerce rolls back over-limit edits. The profile's default budget remains advisory.
+* Genie derives up to three distinct restaurant IDs from the user's recent non-cancelled orders. “My usual” opens the latest menu. Checkout still requires approval.
+* The web client opens an authenticated SSE stream at `/genie/orders/{order_id}/events`. Genie polls the owner-checked Commerce endpoint every two seconds and streams changes until cancellation or delivery. The browser buffers incomplete frames. Both chat and order streams use `no-transform` to prevent proxy compression delays.

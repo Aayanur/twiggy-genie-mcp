@@ -69,15 +69,24 @@ async def discard_cart(db: AsyncSession, user_id: UUID) -> None:
     await db.execute(delete(CheckoutReview).where(CheckoutReview.user_id == user_id))
 
 
-async def save_cart(db: AsyncSession, user: User) -> Cart:
+async def save_cart(db: AsyncSession, user: User, max_total: int | None = None) -> Cart:
     await db.execute(delete(CheckoutReview).where(CheckoutReview.user_id == user.id))
     cart = await read_cart(db, user)
+    if max_total is not None and cart.total > max_total:
+        await db.rollback()
+        reject("budget_exceeded", "That change would exceed your requested total.")
     await db.commit()
     return cart
 
 
 async def write_item(
-    db: AsyncSession, user: User, dish_id: str, quantity: int, *, increment: bool
+    db: AsyncSession,
+    user: User,
+    dish_id: str,
+    quantity: int,
+    *,
+    increment: bool,
+    max_total: int | None = None,
 ) -> Cart:
     result = await db.execute(
         select(Dish, Restaurant)
@@ -108,7 +117,7 @@ async def write_item(
         if new_quantity > 99:
             reject("quantity_limit", "The maximum quantity per dish is 99.")
         existing.quantity = new_quantity
-    return await save_cart(db, user)
+    return await save_cart(db, user, max_total)
 
 
 @router.get("", response_model_exclude_unset=True)
@@ -118,12 +127,16 @@ async def view_cart(db: DB, user: CurrentUser) -> Cart:
 
 @router.post("/items")
 async def add_to_cart(data: AddItem, db: DB, user: CartOwner) -> Cart:
-    return await write_item(db, user, data.dish_id, data.quantity, increment=True)
+    return await write_item(
+        db, user, data.dish_id, data.quantity, increment=True, max_total=data.max_total
+    )
 
 
 @router.patch("/items/{dish_id}")
 async def set_quantity(dish_id: str, data: SetQuantity, db: DB, user: CartOwner) -> Cart:
-    return await write_item(db, user, dish_id, data.quantity, increment=False)
+    return await write_item(
+        db, user, dish_id, data.quantity, increment=False, max_total=data.max_total
+    )
 
 
 @router.delete("/items/{dish_id}", response_model_exclude_unset=True)

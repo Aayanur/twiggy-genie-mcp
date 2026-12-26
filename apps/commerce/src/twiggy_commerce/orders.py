@@ -116,6 +116,7 @@ async def place_order(data: PlaceOrder, db: DB, user: CartOwner, request: Reques
     await discard_cart(db, user.id)
     result = await details(db, order)
     await db.commit()
+    request.app.state.order_wake.set()
     return result
 
 

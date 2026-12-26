@@ -2,11 +2,25 @@
 
 Twiggy Genie lets AI assistants search restaurants, manage a cart and place simulated orders through eight typed MCP tools. The API and MCP server share one PostgreSQL database and the same checkout rules. No restaurant receives an order or payment. See [the architecture](ARCHITECTURE.md) for the request flow.
 
+## Judge access and feature status
+
+For the free hosted setup, follow [Render, Neon and Groq](deploy/render.md). The first visit after inactivity can take about a minute. The separate [VM guide](deploy/README.md) covers an always-on Linux host.
+
+Open the web app in a private window and select **Chaat Hub menu**. On the judging instance the first request creates a fresh test account. No shared password or API key is needed. Each new private session starts with an empty cart. For a repeatable email login, see [test logins](#test-logins). The [hosting guide](deploy/README.md) covers HTTPS, restarts and verification.
+
+| Feature | Status |
+| --- | --- |
+| Accounts, catalog, cart and checkout | Implemented. Orders and delivery are simulated. |
+| Remote MCP | Eight typed tools on `/mcp`. Bearer token required. |
+| Chat, tool trace, recent restaurants and live tracking | Implemented. Free-form planning requires Groq. History is account-specific. |
+| Evaluation | All 40 cases exercised. End-to-end purchase completion remains limited. |
+
 ## Run from the repository root
 
 Use [uv](https://docs.astral.sh/uv/), Python 3.12–3.14, and a running PostgreSQL database. For a **new checkout**, create an empty database owned by your development role, copy `.env.example` to `.env`, and set `DATABASE_URL` with the `postgresql+asyncpg://` prefix. Then run the following in PowerShell.
 
 ```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 uv sync --all-packages --locked
 ```
 
@@ -27,7 +41,7 @@ uv run --all-packages alembic upgrade head
 uv run --all-packages twiggy-seed
 ```
 
-### Run the Phase 4 web app
+### Run the web app
 
 Use Node.js 24 with npm. Build the frontend once and again after frontend changes. From the project root run
 
@@ -52,9 +66,27 @@ uv run --all-packages uvicorn twiggy_mcp.main:create_app --factory --reload --re
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) or check [database connectivity](http://127.0.0.1:8000/health). Stop Uvicorn with Ctrl+C. To stop the project-local cluster, use the same `pg_ctl.exe` with `-D .local/pgdata stop`.
 
-## Get a test token
+## Evaluate Phase 5
 
-Set `ENABLE_EVAL_TOKEN=true` in `.env` before starting the API for local evaluation. Disable it outside testing because anyone with access to this endpoint can create accounts.
+Start PostgreSQL and run from the repository root. The runner starts its own services and creates a temporary schema. The live command sends benchmark data to Groq and may incur charges. Set `GROQ_API_KEY` and `GROQ_MODEL=openai/gpt-oss-20b` in the root `.env` to reproduce the configuration.
+
+```powershell
+uv run --all-packages python -m evals.run
+uv run --all-packages python -m evals.run --live
+Start-Process .local/evals/live.html
+```
+
+| v1 run | Tasks passed | Purchases completed | Detected violations | Tools / intent | Median / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Local | 25/40 | 0/8 | 0 | 1.30 | 0.087 / 0.156 s |
+| Live hybrid | 26/40 | 1/8 | 0 | 1.65 | 0.107 / 33.744 s |
+
+The live run used Groq on 10 intents. It consumed 41,353 tokens at an estimated $0.007865. The checks cover structured output and stored state. Free-form advice can escape them. See the [rubric, failure breakdown and pricing](evals/README.md).
+
+## Test logins
+
+For passwordless testing, set `ENABLE_EVAL_TOKEN=true` in [the environment file](.env.example) before starting the isolated judging instance. This allows anyone with access to create demo accounts. Disable it on ordinary deployments. For a hosted test, replace the local API base with the site's HTTPS origin followed by `/api`.
+
 
 ```powershell
 $api = 'http://127.0.0.1:8000/api'
@@ -65,6 +97,16 @@ Invoke-RestMethod -Uri "$api/me" -Headers $headers
 ```
 
 Each call returns `{"token":"..."}` for a fresh user. Tokens last 24 hours by default. Regular accounts use `POST /api/auth/signup` and `POST /api/auth/login`. Supply both `lat` and `lng` on signup or evaluation for a specific destination. Otherwise the API estimates from the user's city.
+
+For a reusable test login, run this once after setting `$api` above. Enter the generated email and password in the web account dialog. Keep them private.
+
+```powershell
+$email = "judge-$([guid]::NewGuid().ToString('N'))@example.com"
+$password = [guid]::NewGuid().ToString('N')
+$signup = @{ email=$email; password=$password; city='Bengaluru'; address='Demo address'; diet='veg'; allergens=@('peanut') }
+$null = Invoke-RestMethod -Method Post -Uri "$api/auth/signup" -ContentType 'application/json' -Body ($signup | ConvertTo-Json)
+Write-Host "Email $email" "Password $password"
+```
 
 ## Connect an MCP client
 
@@ -81,7 +123,7 @@ npx -y @modelcontextprotocol/inspector@2.20.0 --cli $mcp --transport http --head
 3. Call `preview_order` and review the items, total, address and ETA. After approval, pass its `confirmation_id`, `cart.total` as `expected_total` and `confirmed=true` to `place_order`. A new preview, any cart edit or five minutes invalidates the ID.
 4. Use the returned `id` as `order_id` for `track_order` or `cancel_order`.
 
-For remote access, put the service behind an HTTPS proxy that preserves the host and authorization headers. Set `MCP_PUBLIC_ORIGIN=https://orders.example.org` to your actual origin without a path and `ENABLE_EVAL_TOKEN=false`. Restart and use `https://orders.example.org/mcp` with a regular login token. The default MCP host allowlist is local only.
+For remote access, set `MCP_PUBLIC_ORIGIN` to the site's exact HTTPS origin without a path and restart. Use that origin with `/mcp` and a bearer token. The default MCP host allowlist is local only.
 
 ## Try a simulated order over REST
 
@@ -107,3 +149,14 @@ Invoke-RestMethod -Uri "$api/orders/$($order.id)" -Headers $headers
 - `POST /api/orders/{order_id}/cancel` works during `PLACED` and `ACCEPTED`. The simulator advances every 15 seconds by default. Set `ORDER_STEP_SECONDS` before startup to adjust demo speed.
 
 Run `uv run --all-packages pytest -q` against a development database with schema creation permission. Tests use isolated schemas. Run `uv run --all-packages ruff check apps` for linting.
+
+## AI usage log
+
+| Phase | AI assistance and verification |
+| --- | --- |
+| 1–2 | Codex assisted with FastAPI, database migrations, authentication, checkout and simulation. PostgreSQL tests exercise isolation, locking and guardrails. |
+| 3 | Codex assisted with the MCP adapter and tests for authentication, schemas and confirmation. |
+| 4 | Codex assisted with LangGraph, Groq tool calling and Next.js streaming. Browser tests exercise cart edits and approval. |
+| 5 | Codex assisted with the evaluation runner, scoring rules, guardrails, reports and documentation. Groq supplied live model responses. The evaluator checks catalog and order records independently. |
+
+At runtime Groq can propose searches and cart operations. The agent handles order approval in code and Commerce enforces the final checks. The local demo works without a model key.

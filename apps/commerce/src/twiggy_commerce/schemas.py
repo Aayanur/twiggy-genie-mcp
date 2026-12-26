@@ -133,11 +133,13 @@ class CartLine(BaseModel):
 
 
 class AddItem(Input):
+    max_total: Budget | None = None
     dish_id: str = Field(pattern=r"^D[0-9]{4}$")
     quantity: int = Field(default=1, strict=True, ge=1, le=99)
 
 
 class SetQuantity(Input):
+    max_total: Budget | None = None
     quantity: int = Field(strict=True, ge=1, le=99)
 
 
